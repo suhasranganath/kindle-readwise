@@ -106,4 +106,4 @@ Reports from other Kindles are the most useful thing right now: model, firmware,
 
 To [KOReader](https://github.com/koreader/koreader), the reader underneath all of this; [kindlemodding.org](https://kindlemodding.org) for the jailbreaks and guides; [kindle-trmnl](https://github.com/kairothq/kindle-trmnl) by Divy Kairoth, the starting point; and [Readwise](https://readwise.io) for an open API.
 
-This is an independent project. It isn't made or endorsed by Readwise, Amazon or KOReader. Code under the [MIT licence](LICENSE); the IBM Plex fonts under the SIL Open Font License.
+This is an independent project. It isn't made or endorsed by Readwise, Amazon or KOReader. Code under the [MIT licence](LICENSE); the IBM Plex fonts under the SIL Open Font License ([details](NOTICE.md)).
