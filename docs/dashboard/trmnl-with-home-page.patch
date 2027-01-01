@@ -1,0 +1,88 @@
+diff --git a/kindle/trmnl.koplugin/main.lua b/kindle/trmnl.koplugin/main.lua
+index b5e0055..6d292a5 100644
+--- a/kindle/trmnl.koplugin/main.lua
++++ b/kindle/trmnl.koplugin/main.lua
+@@ -105,10 +105,13 @@ TrmnlDisplay.default_settings = {
+ Plugin initialization - loads settings, initializes managers, and restores state.
+ ]]
+ function TrmnlDisplay:init()
+-    -- Kindle dash: this Kindle never needs KOReader's auto-suspend/standby; they fight the keep-awake
+-    if G_reader_settings:readSetting("auto_suspend_timeout_seconds") ~= -1 then
+-        G_reader_settings:saveSetting("auto_suspend_timeout_seconds", -1)
+-        G_reader_settings:flush()
++    -- Home page: this Kindle is also for reading, so it may sleep. setAwake() keeps it up while the dashboard shows.
++    -- An older version of this plugin switched auto-suspend off for good; undo that once.
++    if not G_reader_settings:isTrue("trmnl_auto_suspend_restored") then
++        if G_reader_settings:readSetting("auto_suspend_timeout_seconds") == -1 then
++            G_reader_settings:delSetting("auto_suspend_timeout_seconds")
++        end
++        G_reader_settings:saveSetting("trmnl_auto_suspend_restored", true)
+     end
+     -- Kindle dash: taps turn Wi-Fi on by themselves instead of asking
+     if G_reader_settings:readSetting("wifi_enable_action") ~= "turn_on" then
+@@ -119,7 +122,7 @@ function TrmnlDisplay:init()
+     end
+     self.settings_file = LuaSettings:open(DataStorage:getSettingsDir() .. "/trmnl.lua")
+     self.settings = self.settings_file:readSetting("settings") or util.tableDeepCopy(self.default_settings)
+-    self.auto_refresh_enabled = self.settings_file:readSetting("auto_refresh_enabled") or false
++    self.auto_refresh_enabled = false  -- Home page: only ever started by a tap
+ 
+     self.retry_manager = RetryManager:new(600)  -- Kindle dash: a failed fetch retries within 10 min, even on 3x-a-day
+ 
+@@ -156,10 +159,7 @@ function TrmnlDisplay:init()
+     self:removeScreensLeftByOlderVersions()
+     self.ui.menu:registerToMainMenu(self)
+ 
+-    -- Kindle dash: this Kindle is a dashboard, so start it whenever KOReader opens (file browser only)
+-    if self.auto_refresh_enabled or not self.ui.document then
+-        UIManager:scheduleIn(3, function() self:startAutoRefresh() end)
+-    end
++    -- Home page: the dashboard no longer starts by itself; the home page's Dashboard button starts it
+ end
+ 
+ --[[--
+@@ -544,6 +544,7 @@ function TrmnlDisplay:displayImage(image_path)
+         self:stopAutoRefresh()
+         UIManager:close(self.image_widget)
+         self.image_widget = nil
++        UIManager:broadcastEvent(require("ui/event"):new("RefreshHomePage"))
+         return true
+     end
+ 
+@@ -717,6 +718,12 @@ Report a failed fetch. The retry itself was already booked by fetchAndDisplay.
+ ]]
+ function TrmnlDisplay:handleFetchError(error_message)
+     logger.err("TRMNL:", error_message, "(attempt", self.retry_manager.count, ")")
++    if not self.image_widget then  -- Home page: nothing on screen yet, so give up instead of popping up later
++        self:stopAutoRefresh()
++        self.retry_manager:reset()
++        self:showError(_("Can't reach the dashboard. Is your Mac awake?") .. "\n" .. tostring(error_message))
++        return
++    end
+     if self.auto_refresh_enabled then
+         self:showError(T(_("%1. Will retry in %2 seconds."), _(error_message), self.retry_manager:getDelay()))
+     else
+@@ -824,6 +831,7 @@ function TrmnlDisplay:whenOnline(cb)
+         if tries >= 60 then
+             logger.warn("TRMNL: Wi-Fi did not connect within 60 s; the booked retry will try again")
+             self.wifi_waiting = false; self.wifi_cbs = {}
++            if not self.image_widget then self:handleFetchError("Wi-Fi did not connect") end
+             return
+         end
+         UIManager:scheduleIn(1, poll)
+@@ -992,6 +1000,7 @@ end
+ Perform the actual fetch and display after WiFi is ready.
+ ]]
+ function TrmnlDisplay:_performFetch()
++    if self.closed then return end  -- Home page: a book was opened meanwhile
+     local response, reason = self:fetchScreenMetadata()
+     if not response or not response.image_url then
+         -- NOTE: the API reports device/token problems as HTTP 200 with
+@@ -1155,6 +1164,7 @@ Clean up:
+ ]]
+ function TrmnlDisplay:onCloseWidget()
+     logger.dbg("TRMNL: Plugin closing")
++    self.closed = true
+     self:stopAutoRefresh()
+     if self.image_widget then
+         UIManager:close(self.image_widget)
