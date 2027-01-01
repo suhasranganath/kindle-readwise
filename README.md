@@ -33,13 +33,13 @@ It works without Wi-Fi too. What you do offline waits on the Kindle and goes out
 ## How it works
 
 ```mermaid
-flowchart LR
-    A["📄 Your EPUB"] -->|upload once| R
+flowchart TB
+    A["📄 Your EPUBs"] -->|upload once| R
     U["🎧 Audible, paper and<br/>Kindle books"] -->|tracked in| R
-    R(["<b>Readwise</b><br/>books, highlights, shelves,<br/>reading stats"])
-    R -->|"Get new books: one tap"| K["📖 <b>Your Kindle</b><br/>KOReader + this project"]
+    R(["<b>Readwise</b><br/>books, highlights, shelves, reading stats"])
+    R -->|"Get new books:<br/>one tap"| K["📖 <b>Your Kindle</b><br/>KOReader + this project"]
     K -->|"highlights, page,<br/>reading time, shelf"| R
-    R <-->|"highlights, page, shelf"| P["📱 Your phone"]
+    R <-->|"highlights,<br/>page, shelf"| P["📱 Your phone"]
 ```
 
 Nothing sits in between. The Kindle talks to Readwise directly, so no computer has to stay on. Only books you get through *Get new books* are synced; anything else on the Kindle is left alone.
