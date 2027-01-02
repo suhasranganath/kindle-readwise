@@ -5,7 +5,7 @@
 Unlike the reader, the dashboard needs a computer on your Wi-Fi that stays on, because that is what draws the screens.
 
 1. Set up this project first and check that it works.
-2. Install kindle-trmnl with its own instructions. The home page then has a *Dashboard* row.
+2. Install kindle-trmnl with its own instructions. The home page then has a *Dashboard* tab.
 3. On its own, kindle-trmnl starts the dashboard whenever KOReader opens, and keeps the Kindle awake. To read as well, change that with the patch here. In your kindle-trmnl folder:
    ```bash
    git apply /path/to/kindle-readwise/docs/dashboard/trmnl-with-home-page.patch

@@ -28,9 +28,67 @@ function Core.token()
     return exporter and exporter.readwise and str(exporter.readwise.token)
 end
 
-function Core.request(method, path, body)
+-- When Readwise refuses the token, its fingerprint is kept here. A file, as some requests run in another process;
+-- a fingerprint, so that a new token starts afresh.
+Core.rejected_file = require("datastorage"):getSettingsDir() .. "/readwise_token_rejected"
+
+local function fingerprint(token) return require("ffi/sha2").md5(token) end
+
+local function rejectedToken()
+    local f = io.open(Core.rejected_file, "r")
+    if not f then return end
+    local known = f:read("*l")
+    f:close()
+    return known
+end
+
+-- "missing", "rejected" or "ok" (which includes: not tried yet)
+function Core.tokenState()
+    local token = Core.token()
+    if not token then return "missing" end
+    return rejectedToken() == fingerprint(token) and "rejected" or "ok"
+end
+
+-- Only 401 is about the token. Other errors leave things as they are.
+local function noteToken(token, code)
+    if code == 401 and token then
+        local f = io.open(Core.rejected_file, "w")
+        if f then
+            f:write(fingerprint(token), "\n")
+            f:close()
+        end
+    elseif code < 300 and rejectedToken() then
+        os.remove(Core.rejected_file)
+    end
+end
+
+-- true, false, or nil if Readwise could not be asked
+function Core.checkToken(token)
+    local code = Core.request("GET", "/api/v2/auth/", nil, token)
+    if code == 401 then return false end
+    if code and code < 300 then return true end
+end
+
+function Core.saveToken(token)
+    local f = io.open(Core.token_file, "w")
+    if not f then return false end
+    f:write(token, "\n")
+    return f:close() and true or false
+end
+
+-- Emoji come as two halves, \ud83d\udc4b. KOReader's JSON reader leaves them in halves, which is no valid text.
+function Core.joinHalves(text)
+    return (text:gsub("\\u([dD][89aAbB]%x%x)\\u([dD][c-fC-F]%x%x)", function(high, low)
+        local n = 0x10000 + (tonumber(high, 16) - 0xD800) * 0x400 + tonumber(low, 16) - 0xDC00
+        return string.char(0xF0 + math.floor(n / 0x40000), 0x80 + math.floor(n / 0x1000) % 0x40, 0x80 + math.floor(n / 0x40) % 0x40, 0x80 + n % 0x40)
+    end))
+end
+
+-- try_token: one that isn't saved yet
+function Core.request(method, path, body, try_token)
+    local token = try_token or Core.token()
     local sink, source = {}, nil
-    local headers = { ["Authorization"] = "Token " .. (Core.token() or "") }
+    local headers = { ["Authorization"] = "Token " .. (token or "") }
     if body then
         local data = json.encode(body)
         headers["Content-Type"] = "application/json"
@@ -47,7 +105,8 @@ function Core.request(method, path, body)
         logger.warn("Readwise sync:", method, "no connection")
         return nil
     end
-    local decoded, data = pcall(json.decode, table.concat(sink))
+    if not try_token then noteToken(token, code) end
+    local decoded, data = pcall(json.decode, Core.joinHalves(table.concat(sink)))
     if code >= 300 then logger.warn("Readwise sync:", method, "answered", code) end
     return code, decoded and type(data) == "table" and data or nil
 end
@@ -62,12 +121,14 @@ function Core.setProgress(id, fraction)
     return Core.request("PATCH", "/api/v3/update/" .. id .. "/", { reading_progress = fraction }) == 200
 end
 
--- A book's number in Readwise's highlights. It has none until its first highlight.
-function Core.findReview(id)
-    local code, data = Core.request("GET", "/api/v2/books/?category=books&source=reader&page_size=1000")
+-- A book's number in Readwise's highlights. It has none until its first highlight. Books are listed there with their
+-- id, everything else with the address it came from.
+function Core.findReview(id, url)
+    local code, data = Core.request("GET", "/api/v2/books/?category=" .. (url and "articles" or "books") .. "&source=reader&page_size=1000")
     if code ~= 200 or not data or not data.results then return nil, false end
     for _, book in ipairs(data.results) do
-        if str(book.source_url) and book.source_url:match("[^/]+$") == id then return num(book.id), true end
+        local address = str(book.source_url)
+        if address and (url and address == url or not url and address:match("[^/]+$") == id) then return num(book.id), true end
     end
     return nil, true
 end
@@ -253,6 +314,10 @@ function Core.plainText(html)
     return (t:gsub("\194\160", " "))
 end
 
+function Core.textPath(id)
+    return require("datastorage"):getSettingsDir() .. "/readwise_text_" .. id .. ".txt"
+end
+
 function Core.fetchText(id, path)
     local f = io.open(path, "rb")
     if f then
@@ -410,6 +475,10 @@ function Core.locate(document, text, near)
     if plain ~= text then return locate(document, plain, near) end
 end
 
+-- How far a place in the text may be from the same place in the pages. Pictures take room but have no text, which
+-- hardly matters in a book and a lot in an article, where a line is rarely there twice anyway.
+local function tolerance(text) return #text < 100000 and 1 or 0.1 end
+
 -- How far into Readwise's text the top of a page is
 function Core.fractionAt(document, xp, text)
     local page = document:getPageFromXPointer(xp)
@@ -427,7 +496,7 @@ function Core.fractionAt(document, xp, text)
                 if not best or math.abs(s / #text - near) < math.abs(best / #text - near) then best = s end
                 from = e + 1
             end
-            if best and math.abs(best / #text - near) < 0.1 then
+            if best and math.abs(best / #text - near) <= tolerance(text) then
                 return Core.length(text:sub(1, best - 1)) / Core.length(text)
             end
         end
@@ -448,7 +517,7 @@ function Core.xpointerAt(document, fraction, text)
     for _, line in ipairs(lines(util.fixUtf8(text:sub(byte, byte + 1500), ""))) do
         if #line >= 20 then
             local hit = nearest(document, (anchor(document, line, false)), fraction, "start")[1]
-            if hit and math.abs(heightFraction(document, hit.start) - fraction) < 0.1 then return hit.start end
+            if hit and math.abs(heightFraction(document, hit.start) - fraction) <= tolerance(text) then return hit.start end
         end
     end
 end

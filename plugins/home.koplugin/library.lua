@@ -7,7 +7,7 @@ local TextBoxWidget = require("ui/widget/textboxwidget")
 local W, M = 1236, 84
 local BLACK, WHITE, GREY = Blitbuffer.COLOR_BLACK, Blitbuffer.COLOR_WHITE, Blitbuffer.Color8(60)
 local COVER = Blitbuffer.Color8(70)
-local TOP = 440
+local TOP = 376
 
 local TABS = {
     { "currently_reading", "Reading" },
@@ -16,8 +16,8 @@ local TABS = {
     { "all", "All" },
 }
 -- Six big covers on a page, or twelve smaller ones when a shelf holds more
-local BIG = { cols = 3, rows = 2, w = 316, h = 400, step = 530, title = 34, note = 32 }
-local SMALL = { cols = 4, rows = 3, w = 237, h = 256, step = 352, title = 28, note = 27 }
+local BIG = { cols = 3, rows = 2, w = 316, h = 372, step = 500, title = 34, note = 32 }
+local SMALL = { cols = 4, rows = 3, w = 237, h = 240, step = 334, title = 28, note = 27 }
 
 return function(HomePage)
 
@@ -38,6 +38,7 @@ function HomePage:shelfBooks(tab)
 end
 
 function HomePage:openLibrary(books)
+    self:forgetBookCovers()
     self.library = books
     self.view = "library"
     self.tab = #self:shelfBooks("currently_reading") > 0 and "currently_reading" or "all"
@@ -116,19 +117,19 @@ end
 
 function HomePage:paintLibrary(bb)
     local right = W - M
-    self:text(bb, M - 4, 150, "Library", 110, "Light")
-    self:text(bb, right, 222, "Hold a book to change its shelf", 34, "Regular", GREY, "r")
+    self:text(bb, M - 4, 130, "Books", 92, "Light")
+    self:text(bb, right, 186, "Hold a book to change its shelf", 34, "Regular", GREY, "r")
     -- tabs
     local x = M
     for _, tab in ipairs(TABS) do
         local on = tab[1] == self.tab
         local label = tab[2] .. "  " .. #self:shelfBooks(tab[1])
-        local w = self:text(bb, x, 326, label, 38, on and "Bold" or "Regular", on and BLACK or GREY)
-        if on then self:fill(bb, x, 386, w, 8, BLACK) end
-        self:zone("tab", x - 24, 296, w + 48, 110, tab[1])
+        local w = self:text(bb, x, 262, label, 38, on and "Bold" or "Regular", on and BLACK or GREY)
+        if on then self:fill(bb, x, 322, w, 8, BLACK) end
+        self:zone("tab", x - 24, 236, w + 48, 104, tab[1])
         x = x + w + 56
     end
-    self:fill(bb, M, 394, W - 2 * M, 3, BLACK)
+    self:fill(bb, M, 330, W - 2 * M, 3, BLACK)
     -- books
     local books = self:shelfBooks(self.tab)
     local g = #books > BIG.cols * BIG.rows and SMALL or BIG
@@ -146,16 +147,8 @@ function HomePage:paintLibrary(bb)
         self:text(bb, M, 620, "No books here yet", 52, "SemiBold")
         self:text(bb, M, 700, "Hold a book in another tab to move it to this shelf.", 36, "Regular", GREY)
     end
-    -- footer
-    self:text(bb, M, 1554, "Back to home", 38, "Medium")
-    self:zone("home", 0, 1510, 440, 138)
-    if self.leaves > 1 then
-        self:text(bb, right, 1554, "Next", 38, "Medium", self.leaf < self.leaves and BLACK or Blitbuffer.Color8(170), "r")
-        self:text(bb, right - 350, 1554, "Previous", 38, "Medium", self.leaf > 1 and BLACK or Blitbuffer.Color8(170))
-        self:text(bb, right - 165, 1557, self.leaf .. "/" .. self.leaves, 34, "Regular", GREY)
-        self:zone("turn", right - 380, 1510, 210, 138, -1)
-        self:zone("turn", right - 150, 1510, 234, 138, 1)
-    end
+    self:paintPager(bb)
+    self:paintTabs(bb, "library")
 end
 
 end

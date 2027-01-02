@@ -1,6 +1,6 @@
 # Guide for AI assistants
 
-This repo turns a jailbroken Kindle into a reader for Readwise, with two KOReader plugins. Two kinds of work happen here:
+This repo turns a jailbroken Kindle into a Readwise device, with two KOReader plugins: articles from Readwise Reader, books from Readwise Books, and the highlights in both, synced both ways. Two kinds of work happen here:
 
 - **Someone wants their Kindle set up:** follow [Set up a Kindle](#set-up-a-kindle). Don't change the repo.
 - **Someone wants to change the code:** go to [Change the code](#change-the-code).
@@ -62,14 +62,14 @@ The person runs this themselves, in their own terminal window, with a token from
 python3 scripts/install.py token --usb
 ```
 
-Or on the Kindle: KOReader tools menu > Readwise book sync > Readwise token.
+Or on the Kindle: the home page asks for it when there is none, and *Settings* > *Readwise access token* changes it. Typing it there is slower but needs no computer.
 
 ### 6. Check
 
 1. `python3 scripts/install.py status --usb` (or `--ip`): both plugins `up to date`, `token_file` true (false is fine if KOReader's exporter already had the token).
 2. They eject the cable and restart KOReader. The home page comes up by itself.
-3. *Readwise* > *Get new books* lists their EPUBs. They download one.
-4. *Library* shows it on its shelf.
+3. *Settings* > *Get new books* lists their EPUBs. They download one.
+4. *Books* shows it on its shelf.
 5. They open it, highlight a sentence and close it. Within a minute it is in Readwise.
 
 Then tell them the daily routine: upload to Readwise, tap *Get new books*, read. Mention that the first run changes two looks, both reversible: books open in a Kindle-like style (tools menu > Home page > Kindle look for books), and the sleep screen shows the current cover (KOReader's own sleep screen settings).
@@ -84,14 +84,23 @@ If they want the dashboard too, see [docs/dashboard.md](docs/dashboard.md) after
 | --- | --- |
 | `plugins/home.koplugin/main.lua` | Home page plugin: collects what to show, handles taps, sleep screen, covers |
 | `plugins/home.koplugin/homepage.lua` | Draws the page. All positions are for 1236x1648 and scaled to the screen |
+| `plugins/home.koplugin/front.lua` | The first page, the highlight page, *Settings*, the card that asks for a token, and the tabs at the bottom |
+| `plugins/home.koplugin/reading.lua` | Time read today, time left in a book, the highlight of the day |
 | `plugins/home.koplugin/library.lua` | The shelf tabs and cover grid |
+| `plugins/home.koplugin/articles.lua` | The articles page |
 | `plugins/home.koplugin/kindlelook.lua` | The Kindle-like style, with a backup of the settings it replaces |
 | `plugins/readwisesync.koplugin/main.lua` | When to sync: opening, closing, waking; downloads; menus |
 | `plugins/readwisesync.koplugin/core.lua` | Talks to Readwise; finds a passage or position in a book. No screens |
 | `plugins/readwisesync.koplugin/sessions.lua` | Turns page turns into reading sessions |
 | `plugins/readwisesync.koplugin/shelves.lua` | Shelves: cache, waiting moves, conflicts |
+| `plugins/readwisesync.koplugin/articles.lua` | Reader articles: lists, waiting moves, what to download. No screens |
+| `plugins/readwisesync.koplugin/articlefile.lua` | Makes the EPUB of an article |
+| `plugins/readwisesync.koplugin/articlesync.lua` | Opening, finishing, moving and refreshing articles |
 | `scripts/install.py` | Install, token, status, uninstall |
 | `tests/shelves_test.lua` | Shelf rules against a pretend Readwise |
+| `tests/token_test.lua` | Missing, refused and working tokens |
+| `tests/reading_test.lua` | Times and the highlight of the day |
+| `tests/articles_test.lua` | Article rules against a pretend Readwise |
 
 Behaviour and the reasons behind it are in [docs/how-it-works.md](docs/how-it-works.md). Keep these promises when you change anything:
 
@@ -107,6 +116,7 @@ Plugins are Lua 5.1 (LuaJIT) and load when KOReader starts, so every change need
 ```bash
 scp -P 2222 -r plugins tests root@<kindle-ip>:/tmp/kr/
 ssh -p 2222 root@<kindle-ip> 'cd /mnt/us/koreader && ./luajit /tmp/kr/tests/shelves_test.lua /tmp/kr/plugins'
+ssh -p 2222 root@<kindle-ip> 'cd /mnt/us/koreader && ./luajit /tmp/kr/tests/articles_test.lua /tmp/kr/plugins'
 ```
 
 Errors at run time are in `/mnt/us/koreader/crash.log`. Lines from this project start with `Readwise sync:` or `Home page:`.

@@ -21,15 +21,22 @@ Useful when you have no cable, or for updating without one.
 
 Keep the Kindle awake with KOReader open while you do this. Asleep, it can't be reached.
 
-## Type the token on the Kindle
+## The Readwise token
 
-KOReader tools menu > Readwise book sync > Readwise token. If KOReader's own highlight exporter already has your token, you can skip this.
+Get it at [readwise.io/access_token](https://readwise.io/access_token). Any one of these will do:
+
+- **On the Kindle.** Without a token, the home page has an *Add your token* button. Later you change it under *Settings* > *Readwise access token*. A token Readwise refuses is not saved.
+- **As a file.** With the Kindle on a cable, save the token in a plain text file `readwise_token.txt` and put it in `koreader/settings` on the Kindle.
+- **With the installer.** `python3 scripts/install.py token --usb`, or `--ip <kindle-ip>`.
+- **Nothing at all**, if KOReader's own highlight exporter already has it.
+
+If Readwise stops accepting the token, for instance after you made a new one, the home page says so and asks for the new one.
 
 If you use that exporter, switch off its automatic export for these books. They already sync, and it would make second copies.
 
 ## What changes on the first start
 
-- The home page opens with KOReader and after closing a book. *KOReader menu* at the bottom left is the way to everything else.
+- The home page opens with KOReader and after closing a book. *Settings* > *KOReader menu* is the way to everything else.
 - Books open in a Kindle-like style. Tools menu > Home page > **Kindle look for books** switches it off and brings your own settings back.
 - The sleep screen shows the cover of the current book, filling the screen. Change it in KOReader's own sleep screen settings.
 

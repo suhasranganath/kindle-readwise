@@ -22,6 +22,9 @@ local Sync = WidgetContainer:extend{
     is_doc_only = false,
 }
 
+-- Articles from Readwise Reader have their own file
+dofile((debug.getinfo(1, "S").source:match("^@(.*/)") or "./") .. "articlesync.lua")(Sync)
+
 function Sync:core()
     Sync.core_module = Sync.core_module or dofile(self.path .. "/core.lua")
     return Sync.core_module
@@ -62,18 +65,20 @@ end
 -- links: file -> { id, title, book_id, review_id }. book_id is the book in Readwise Books, for reading sessions;
 -- review_id is the one in Readwise's highlights, for deletions. Only books listed there are ever touched.
 function Sync:link(file)
-    return file and self:store():readSetting("links", {})[file]
+    return file and (self:store():readSetting("links", {})[file] or self:articles():link(file))
 end
 
 function Sync:state(file)
     local books = self:store():readSetting("books", {})
+    local article = self:articles().idOf(file)
+    if article then file = "article:" .. article end
     books[file] = books[file] or { sent = {}, ids = {} }
     return books[file]
 end
 
 function Sync:text(link)
     if not self.book_text then
-        self.book_text = self:core().fetchText(link.id, DataStorage:getSettingsDir() .. "/readwise_text_" .. link.id .. ".txt")
+        self.book_text = self:core().fetchText(link.id, self:core().textPath(link.id))
     end
     return self.book_text
 end
@@ -83,32 +88,36 @@ function Sync:init()
     self.trySync = function() self:whenOnline() end
 end
 
-function Sync:hasToken()
-    if self:core().token() then return true end
-    UIManager:show(InfoMessage:new{
-        text = _("Add your Readwise token first: tools menu > Readwise book sync > Readwise token.\n\nYou find it at readwise.io/access_token."),
-    })
+local function online()
+    return NetworkMgr:isConnected() and NetworkMgr:isOnline()
+end
+
+-- "missing", "rejected" or "ok"
+function Sync:tokenState() return self:core().tokenState() end
+
+-- Without a usable token this asks for one, and goes on with after() once it works
+function Sync:hasToken(after)
+    local state = self:tokenState()
+    if state == "ok" then return true end
+    self:enterToken(after, state == "rejected" and _("Readwise doesn't accept the saved token. Enter a new one.") or nil)
     return false
 end
 
-function Sync:enterToken()
+function Sync:enterToken(after, note, typed)
     local dialog
     dialog = InputDialog:new{
-        title = _("Readwise token"),
-        description = _("From readwise.io/access_token. It stays on this Kindle."),
-        input_hint = self:core().token() and _("A token is already saved") or "",
+        title = _("Readwise access token"),
+        description = (note and note .. "\n\n" or "")
+            .. _("Open this page on your phone or computer:\nreadwise.io/access_token\nThen type the token here. It stays on this Kindle."),
+        input = typed or "",
+        input_hint = self:core().token() and _("A token is saved. Type a new one to replace it.") or _("Your token"),
         buttons = { {
             { text = _("Cancel"), id = "close", callback = function() UIManager:close(dialog) end },
             { text = _("Save"), is_enter_default = true, callback = function()
                 local token = dialog:getInputText():match("^%s*(%S+)%s*$")
-                UIManager:close(dialog)
                 if not token then return end
-                local f = io.open(self:core().token_file, "w")
-                if f then
-                    f:write(token, "\n")
-                    f:close()
-                end
-                UIManager:show(InfoMessage:new{ text = f and _("Saved.") or _("The token could not be saved.") })
+                UIManager:close(dialog)
+                self:useToken(token, after)
             end },
         } },
     }
@@ -116,11 +125,34 @@ function Sync:enterToken()
     dialog:onShowKeyboard()
 end
 
-local function online()
-    return NetworkMgr:isConnected() and NetworkMgr:isOnline()
+-- A token Readwise refuses is not saved, so a typing mistake can't replace one that works
+function Sync:useToken(token, after)
+    local core, works = self:core(), nil
+    if online() then
+        local wait = InfoMessage:new{ text = _("Checking with Readwise…") }
+        UIManager:show(wait)
+        UIManager:forceRePaint()
+        works = core.checkToken(token)
+        UIManager:close(wait)
+    end
+    if works == false then
+        return self:enterToken(after, _("Readwise doesn't accept this token. Check it for typing mistakes."), token)
+    end
+    if not core.saveToken(token) then
+        UIManager:show(InfoMessage:new{ text = _("The token could not be saved.") })
+        return
+    end
+    if works then
+        os.remove(core.rejected_file)
+        self:refreshArticles(true)
+    end
+    UIManager:broadcastEvent(Event:new("ArticlesChanged")) -- the home page looks at the token again
+    if works and after then return after() end
+    UIManager:show(InfoMessage:new{ text = works and _("Connected to Readwise.")
+        or _("Saved. It could not be checked yet, as Readwise can't be reached. Turn on Wi-Fi and sync.") })
 end
 
-local function items(annotations)
+function Sync.highlightsOf(annotations)
     local list = {}
     for _, a in ipairs(annotations or {}) do
         if a.drawer and a.pos0 and a.text and a.text ~= "" then
@@ -129,6 +161,8 @@ local function items(annotations)
     end
     return list
 end
+
+local items = Sync.highlightsOf
 
 -- Opening, waking, closing -----------------------------------------------------
 
@@ -139,9 +173,10 @@ function Sync:onReaderReady()
     if exporter then
         -- The old export would put a second copy of the same highlights in Readwise
         exporter.onExportCurrentNotes = function()
-            UIManager:show(Notification:new{ text = _("This book syncs with Readwise directly.") })
+            UIManager:show(Notification:new{ text = _("This syncs with Readwise directly.") })
         end
     end
+    if self.linked.article then self:articleOpened() end
     self:lookAround()
     self:startSession()
     self:startTrying()
@@ -219,6 +254,7 @@ function Sync:onResume()
 end
 
 function Sync:onNetworkConnected()
+    if self:articles():waiting() then UIManager:scheduleIn(5, function() self:refreshArticles() end) end
     if self:shelves():waiting() then UIManager:scheduleIn(4, function() self:refreshShelves() end) end
     if self.wanted then UIManager:scheduleIn(1, self.trySync) end
 end
@@ -245,6 +281,7 @@ function Sync:startSession()
         if self.reading:isOver(now) then self:endSession() end
     end
     self.reading = self.reading or self:sessionsModule():new()
+    if self.linked.article then self.reading.SHORTEST, self.reading.SETTLED = 10, 45 end -- soon read, so soon settled
     state.reading = nil
     local page = document:getCurrentPage()
     self.reading:page(page, document:getPageXPointer(page), now)
@@ -317,9 +354,10 @@ function Sync:onCloseDocument()
     local complete = type(summary) == "table" and summary.status == "complete"
     local percent = self.ui.document:getCurrentPage() / math.max(1, self.ui.document:getPageCount())
     local seconds = self.read_seconds or 0
+    local after = link.article and self:articleClosing(file, link, list, self:state(file).pending)
     self.linked, self.book_text, self.read_seconds = nil, nil, nil
     -- Sent once the book is closed. If this doesn't get to run, it all goes next time.
-    UIManager:scheduleIn(1, function()
+    UIManager:scheduleIn(1, after or function()
         if online() then self:send(file, link, list) end
         self:suggestShelf(file, link, percent, complete, seconds)
     end)
@@ -395,12 +433,18 @@ function Sync:send(file, link, list)
     -- Deletions first: a passage marked again after deleting it must stay
     local _, deleted = self:core().sendDeleted(state)
     local sent, ok = self:core().push(link.id, list, state)
+    if ok and state.finished then
+        ok = self:core().setProgress(link.id, 1)
+        if ok then state.finished, state.pending, state.server = nil, nil, 1 end
+    end
     if ok and state.pending then
         local server = self:core().getProgress(link.id)
         self:sendProgress(state, link, server)
         ok = server ~= nil and (state.pending == nil or changed(state, server))
     end
     ok = self:sendSessions(state, link) and deleted and ok
+    if link.article and ok then state.clean = true end
+    if ok then self:store():saveSetting("synced_at", os.time()) end
     self:store():flush()
     logger.info("Readwise sync: sent", sent, "complete", ok)
     return sent, ok
@@ -472,8 +516,8 @@ end
 -- Looks up the book's numbers in Readwise that aren't known yet. False if Readwise didn't answer.
 function Sync:completeLink(link)
     local ok = true
-    if not link.review_id then link.review_id, ok = self:core().findReview(link.id) end
-    if not link.book_id and link.title then link.book_id = self:core().findBook(link.title) end
+    if not link.review_id then link.review_id, ok = self:core().findReview(link.id, link.article and (link.url or "")) end
+    if not link.article and not link.book_id and link.title then link.book_id = self:core().findBook(link.title) end
     return ok
 end
 
@@ -581,13 +625,16 @@ function Sync:missingBooks()
 end
 
 function Sync:getNewBooks(on_change)
-    if not self:hasToken() then return end
+    if not self:hasToken(function() self:getNewBooks(on_change) end) then return end
     NetworkMgr:runWhenOnline(function()
         local wait = InfoMessage:new{ text = _("Looking for new books in Readwise…") }
         UIManager:show(wait)
         UIManager:forceRePaint()
         local missing = self:missingBooks()
         UIManager:close(wait)
+        if not missing and not self:hasToken(function() self:getNewBooks(on_change) end) then
+            return on_change and on_change()
+        end
         if not missing or #missing == 0 then
             UIManager:show(InfoMessage:new{ text = missing and _("All your uploaded Readwise books are on this Kindle.")
                 or _("Readwise could not be reached. Try again in a moment.") })
@@ -646,11 +693,19 @@ function Sync:syncClosedBooks()
                 books, total, all = books + 1, total + sent, all and ok
             end
         end
+        for key, state in pairs(self:store():readSetting("books", {})) do
+            local id = key:match("^article:(%w+)$")
+            if id and state.clean == false and self:articles():has(id) then
+                local sent, ok = self:sendArticle(id)
+                books, total, all = books + 1, total + sent, all and ok
+            end
+        end
+        self:refreshArticles(true)
         local text
         if not all then
             text = _("Readwise did not take everything. Try again in a moment.")
         else
-            text = T(_("Sent %1 new highlights from %2 synced books.\n\nHighlights from your phone arrive when you open the book."), total, books)
+            text = T(_("Sent %1 new highlights from %2 books and articles.\n\nHighlights from your phone arrive when you open the book."), total, books)
         end
         UIManager:show(InfoMessage:new{ text = text })
     end)
