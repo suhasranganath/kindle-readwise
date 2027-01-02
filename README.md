@@ -4,7 +4,7 @@
 
 | Home | Articles | Books |
 | --- | --- | --- |
-| ![Home page: the book you are reading with a Resume button and the time left, two articles to read next, and a highlight of the day](docs/img/home.png) | ![Articles from Readwise Reader, in tabs: Continue, Shortlist, Later and Feed](docs/img/articles.png) | ![Covers of the books on the Reading shelf, with progress bars](docs/img/library-reading.png) |
+| ![Home page: the book you are reading with a Resume button and the time left, two articles to read next, and a highlight of the day](docs/img/home-page.png) | ![Articles from Readwise Reader, in tabs: Continue, Shortlist, Later and Feed](docs/img/articles.png) | ![Covers of the books on the Reading shelf, with progress bars](docs/img/books.png) |
 
 ## What comes to your Kindle
 
@@ -37,7 +37,7 @@ It works without Wi-Fi too. What you do offline waits on the Kindle and goes out
 
 | Worth remembering | Move a book | Settings |
 | --- | --- | --- |
-| ![One highlight in large type, with buttons to open the book at that page or see another one](docs/img/highlight.png) | ![A menu to move a book to another Readwise shelf](docs/img/move-shelf.png) | ![Sync now, Get new books, My highlights, Search, Readwise access token](docs/img/settings.png) |
+| ![One highlight in large type, with buttons to open the book at that page or see another one](docs/img/highlight.png) | ![A menu to move a book to another Readwise shelf](docs/img/move-book.png) | ![Sync now, Get new books, My highlights, Search, Readwise access token](docs/img/settings.png) |
 
 <sub>Screens drawn on a Kindle Paperwhite, with sample books and articles.</sub>
 
